@@ -83,6 +83,22 @@ export type BrandedShared = {
   id: string;
 };
 
+export type IntersectionUser = {
+  id: string;
+  name: string;
+};
+
+export type IntersectionNode = {
+  id: string;
+  child?: Intersection;
+};
+
+export type Intersection = {
+  id: string;
+  child?: Intersection;
+  tag: string;
+};
+
 export type DefaultErrorShape = {
   message: string;
   /**
@@ -2372,3 +2388,210 @@ export type UndefinedPropertyBrandedInputResponses = {
 };
 
 export type UndefinedPropertyBrandedInputResponse = UndefinedPropertyBrandedInputResponses[keyof UndefinedPropertyBrandedInputResponses];
+
+export type IntersectionUserData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/intersection.user';
+};
+
+export type IntersectionUserErrors = {
+  /**
+   * Error response
+   */
+  default: {
+    error: DefaultErrorShape;
+  };
+};
+
+export type IntersectionUserError = IntersectionUserErrors[keyof IntersectionUserErrors];
+
+export type IntersectionUserResponses = {
+  /**
+   * Successful response
+   */
+  200: {
+    result: {
+      data: IntersectionUser;
+    };
+  };
+};
+
+export type IntersectionUserResponse = IntersectionUserResponses[keyof IntersectionUserResponses];
+
+export type IntersectionNamedWithInlineData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/intersection.namedWithInline';
+};
+
+export type IntersectionNamedWithInlineErrors = {
+  /**
+   * Error response
+   */
+  default: {
+    error: DefaultErrorShape;
+  };
+};
+
+export type IntersectionNamedWithInlineError = IntersectionNamedWithInlineErrors[keyof IntersectionNamedWithInlineErrors];
+
+export type IntersectionNamedWithInlineResponses = {
+  /**
+   * Successful response
+   */
+  200: {
+    result: {
+      data: {
+        id: string;
+        name: string;
+        role: 'admin' | 'member';
+      };
+    };
+  };
+};
+
+export type IntersectionNamedWithInlineResponse = IntersectionNamedWithInlineResponses[keyof IntersectionNamedWithInlineResponses];
+
+export type IntersectionNamedWithNarrowedKeyData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/intersection.namedWithNarrowedKey';
+};
+
+export type IntersectionNamedWithNarrowedKeyErrors = {
+  /**
+   * Error response
+   */
+  default: {
+    error: DefaultErrorShape;
+  };
+};
+
+export type IntersectionNamedWithNarrowedKeyError = IntersectionNamedWithNarrowedKeyErrors[keyof IntersectionNamedWithNarrowedKeyErrors];
+
+export type IntersectionNamedWithNarrowedKeyResponses = {
+  /**
+   * Successful response
+   */
+  200: {
+    result: {
+      data: {
+        id: string;
+        name: string;
+      } & {
+        id: 'admin';
+      };
+    };
+  };
+};
+
+export type IntersectionNamedWithNarrowedKeyResponse = IntersectionNamedWithNarrowedKeyResponses[keyof IntersectionNamedWithNarrowedKeyResponses];
+
+export type IntersectionNamedWithRecordData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/intersection.namedWithRecord';
+};
+
+export type IntersectionNamedWithRecordErrors = {
+  /**
+   * Error response
+   */
+  default: {
+    error: DefaultErrorShape;
+  };
+};
+
+export type IntersectionNamedWithRecordError = IntersectionNamedWithRecordErrors[keyof IntersectionNamedWithRecordErrors];
+
+export type IntersectionNamedWithRecordResponses = {
+  /**
+   * Successful response
+   */
+  200: {
+    result: {
+      data: {
+        id: string;
+        name: string;
+        [key: string]: string;
+      };
+    };
+  };
+};
+
+export type IntersectionNamedWithRecordResponse = IntersectionNamedWithRecordResponses[keyof IntersectionNamedWithRecordResponses];
+
+export type IntersectionCyclicData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/intersection.cyclic';
+};
+
+export type IntersectionCyclicErrors = {
+  /**
+   * Error response
+   */
+  default: {
+    error: DefaultErrorShape;
+  };
+};
+
+export type IntersectionCyclicError = IntersectionCyclicErrors[keyof IntersectionCyclicErrors];
+
+export type IntersectionCyclicResponses = {
+  /**
+   * Successful response
+   */
+  200: {
+    result: {
+      data: IntersectionNode;
+    };
+  };
+};
+
+export type IntersectionCyclicResponse = IntersectionCyclicResponses[keyof IntersectionCyclicResponses];
+
+export type IntersectionZodIntersectionData = {
+  body: {
+    id: string;
+    name: string;
+    role: 'admin' | 'member';
+  };
+  path?: never;
+  query?: never;
+  url: '/intersection.zodIntersection';
+};
+
+export type IntersectionZodIntersectionErrors = {
+  /**
+   * Error response
+   */
+  default: {
+    error: DefaultErrorShape;
+  };
+};
+
+export type IntersectionZodIntersectionError = IntersectionZodIntersectionErrors[keyof IntersectionZodIntersectionErrors];
+
+export type IntersectionZodIntersectionResponses = {
+  /**
+   * Successful response
+   */
+  200: {
+    result: {
+      data: {
+        id: string;
+        name: string;
+        role: 'admin' | 'member';
+      };
+    };
+  };
+};
+
+export type IntersectionZodIntersectionResponse = IntersectionZodIntersectionResponses[keyof IntersectionZodIntersectionResponses];

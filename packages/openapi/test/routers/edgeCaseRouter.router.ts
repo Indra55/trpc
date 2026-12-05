@@ -112,6 +112,25 @@ type Plain = { id: string };
 type BrandedId = string & { __brand: Array<string | undefined> };
 type BrandedShared = { id: BrandedId };
 
+interface IntersectionUser {
+  id: string;
+  name: string;
+}
+
+interface IntersectionNode {
+  id: string;
+  child?: IntersectionNode & { tag: string };
+}
+
+const intersectionBaseInput = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+const intersectionExtraInput = z.object({
+  id: z.string(),
+  role: z.enum(['admin', 'member']),
+});
+
 export const EdgeCaseRouter = t.router({
   // --- BigInt type ---
   bigint: t.procedure.query((): WithBigInt => ({
@@ -420,6 +439,45 @@ export const EdgeCaseRouter = t.router({
     brandedInput: t.procedure
       .input(z.custom<BrandedShared>())
       .mutation(() => 1),
+  }),
+
+  intersection: t.router({
+    user: t.procedure.query((): IntersectionUser => ({
+      id: '1',
+      name: 'Alice',
+    })),
+
+    namedWithInline: t.procedure.query(
+      (): IntersectionUser & { role: 'admin' | 'member' } => ({
+        id: '1',
+        name: 'Alice',
+        role: 'admin',
+      }),
+    ),
+
+    namedWithNarrowedKey: t.procedure.query(
+      (): IntersectionUser & { id: 'admin' } => ({
+        id: 'admin',
+        name: 'Alice',
+      }),
+    ),
+
+    namedWithRecord: t.procedure.query(
+      (): IntersectionUser & Record<string, string> => ({
+        id: '1',
+        name: 'Alice',
+        extraKey: 'val',
+      }),
+    ),
+
+    cyclic: t.procedure.query((): IntersectionNode => ({
+      id: 'root',
+      child: { id: 'leaf', tag: 'v1' },
+    })),
+
+    zodIntersection: t.procedure
+      .input(z.intersection(intersectionBaseInput, intersectionExtraInput))
+      .mutation(({ input }) => input),
   }),
 });
 

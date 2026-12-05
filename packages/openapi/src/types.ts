@@ -43,6 +43,7 @@ export type SchemaObject = Replace<
     allOf?: SchemaObject[];
     not?: SchemaObject;
     additionalProperties?: boolean | SchemaObject;
+    unevaluatedProperties?: boolean | SchemaObject;
     discriminator?: DiscriminatorObject;
     externalDocs?: ExternalDocumentationObject;
     xml?: XMLObject;

@@ -201,6 +201,8 @@ interface SchemaCtx {
   /** Map from TS type identity to its registered schema name. */
   typeToRef: TypeToRef;
   direction: 'input' | 'output';
+  /** Intersections containing a placeholder `$ref`, finalized once all components are populated. */
+  pendingIntersections: Array<{ name: string; members: SchemaObject[] }>;
 }
 
 type TypeToRef = Pick<Map<Type, string>, 'get' | 'has' | 'set'>;
@@ -769,13 +771,107 @@ function convertIntersectionType(
     return onlySchema;
   }
 
-  // When all members are plain inline object schemas (no $ref), merge them
-  // into a single object instead of wrapping in allOf.
-  if (schemas.every(isInlineObjectSchema)) {
-    return mergeObjectSchemas(schemas);
+  // If any member references a component still mid-conversion (empty
+  // placeholder), register this intersection as a component and finalize it
+  // once all placeholders are filled so cyclic intersections stay acyclic.
+  if (schemas.some((s) => hasUnresolvedPlaceholderRef(s, ctx.schemas))) {
+    const refName = ensureUniqueName(
+      getTypeName(type) ?? 'Intersection',
+      ctx.schemas,
+    );
+    ctx.schemas[refName] = {};
+    ctx.pendingIntersections.push({ name: refName, members: schemas });
+    return schemaRef(refName);
   }
 
-  return { allOf: schemas };
+  return composeIntersection(schemas, ctx.schemas);
+}
+
+function hasUnresolvedPlaceholderRef(
+  schema: SchemaObject,
+  components: Record<string, SchemaObject>,
+): boolean {
+  if (isBareRef(schema)) {
+    const target = getReferencedSchema(schema, components);
+    return target !== null && !isNonEmptySchema(target);
+  }
+  const branches = schema.oneOf ?? schema.anyOf ?? schema.allOf;
+  return (
+    branches?.some((branch) =>
+      hasUnresolvedPlaceholderRef(branch, components),
+    ) ?? false
+  );
+}
+
+function finalizePendingIntersections(ctx: SchemaCtx): void {
+  for (const pending of ctx.pendingIntersections) {
+    ctx.schemas[pending.name] = composeIntersection(
+      pending.members,
+      ctx.schemas,
+    );
+  }
+}
+
+function composeIntersection(
+  schemas: SchemaObject[],
+  components: Record<string, SchemaObject>,
+): SchemaObject {
+  const resolved = schemas.map((s) => resolveBareRef(s, components));
+  if (resolved.every(isInlineObjectSchema)) {
+    return mergeObjectSchemas(resolved, components);
+  }
+  return buildAllOfIntersection(schemas, components);
+}
+
+/**
+ * Strip `additionalProperties: false` / `unevaluatedProperties: false` from a
+ * schema used inside `allOf`. In JSON Schema, `additionalProperties` only sees
+ * properties in the same schema object, so leaving it `false` on a branch (or a
+ * `$ref` target) makes sibling properties fail validation.
+ */
+function openSchemaForAllOf(
+  schema: SchemaObject,
+  components: Record<string, SchemaObject>,
+): { schema: SchemaObject; closed: boolean } {
+  const target = resolveBareRef(schema, components);
+  const { additionalProperties, unevaluatedProperties, ...openTarget } = target;
+  const targetClosed =
+    additionalProperties === false || unevaluatedProperties === false;
+
+  for (const key of ['oneOf', 'anyOf', 'allOf'] as const) {
+    const branches = target[key];
+    if (!branches) {
+      continue;
+    }
+    const opened = branches.map((b) => openSchemaForAllOf(b, components));
+    const changed =
+      targetClosed || branches.some((b, i) => b !== opened[i]?.schema);
+    const base = targetClosed ? openTarget : target;
+    return {
+      schema: changed
+        ? { ...base, [key]: opened.map((e) => e.schema) }
+        : schema,
+      closed: targetClosed || opened.every((e) => e.closed),
+    };
+  }
+
+  return targetClosed
+    ? { schema: openTarget, closed: true }
+    : { schema, closed: false };
+}
+
+function buildAllOfIntersection(
+  schemas: SchemaObject[],
+  components: Record<string, SchemaObject>,
+): SchemaObject {
+  const opened = schemas.map((s) => openSchemaForAllOf(s, components));
+  const result: SchemaObject = {
+    allOf: opened.map((entry) => entry.schema),
+  };
+  if (opened.every((entry) => entry.closed)) {
+    result.unevaluatedProperties = false;
+  }
+  return result;
 }
 
 /** True when the schema is an inline `{ type: "object", ... }` (not a $ref). */
@@ -785,36 +881,45 @@ function isInlineObjectSchema(s: SchemaObject): boolean {
 
 /**
  * Merge multiple `{ type: "object" }` schemas into one.
- * Falls back to `allOf` if any property names conflict across schemas.
+ * Identical shared properties are merged; conflicting property definitions fall
+ * back to `allOf` with open branches and outer `unevaluatedProperties: false`.
  */
-function mergeObjectSchemas(schemas: SchemaObject[]): SchemaObject {
-  // Check for property name conflicts before merging.
-  const seen = new Set<string>();
+function mergeObjectSchemas(
+  schemas: SchemaObject[],
+  components: Record<string, SchemaObject>,
+): SchemaObject {
+  const properties: Record<string, SchemaObject> = {};
+  const propKeys = new Map<string, string>();
+  const required = new Set<string>();
+  const extraSchemas: SchemaObject[] = [];
+  let allClosed = true;
+
   for (const s of schemas) {
     if (s.properties) {
-      for (const prop of Object.keys(s.properties)) {
-        if (seen.has(prop)) {
-          // Conflicting property — fall back to allOf to preserve both definitions.
-          return { allOf: schemas };
+      for (const [prop, propSchema] of Object.entries(s.properties)) {
+        const key = canonicalize(resolveBareRef(propSchema, components));
+        const existingKey = propKeys.get(prop);
+        if (existingKey !== undefined && existingKey !== key) {
+          return buildAllOfIntersection(schemas, components);
         }
-        seen.add(prop);
+        propKeys.set(prop, key);
+        properties[prop] = propSchema;
       }
     }
-  }
-
-  const properties: Record<string, SchemaObject> = {};
-  const required: string[] = [];
-  let additionalProperties: SchemaObject | boolean | undefined;
-
-  for (const s of schemas) {
-    if (s.properties) {
-      Object.assign(properties, s.properties);
-    }
     if (s.required) {
-      required.push(...s.required);
+      for (const reqProp of s.required) {
+        required.add(reqProp);
+      }
     }
-    if (s.additionalProperties !== undefined) {
-      additionalProperties = s.additionalProperties;
+    if (s.additionalProperties === false) {
+      continue;
+    }
+    allClosed = false;
+    if (
+      s.additionalProperties !== undefined &&
+      s.additionalProperties !== true
+    ) {
+      extraSchemas.push(s.additionalProperties);
     }
   }
 
@@ -822,11 +927,18 @@ function mergeObjectSchemas(schemas: SchemaObject[]): SchemaObject {
   if (Object.keys(properties).length > 0) {
     result.properties = properties;
   }
-  if (required.length > 0) {
-    result.required = required;
+  if (required.size > 0) {
+    result.required = [...required];
   }
-  if (additionalProperties !== undefined) {
-    result.additionalProperties = additionalProperties;
+  if (extraSchemas.length > 0) {
+    const distinctExtras = dedupeSchemas(extraSchemas, components);
+    const [onlyExtra] = distinctExtras;
+    result.additionalProperties =
+      distinctExtras.length === 1 && onlyExtra !== undefined
+        ? onlyExtra
+        : composeIntersection(distinctExtras, components);
+  } else if (allClosed) {
+    result.additionalProperties = false;
   }
   return result;
 }
@@ -1492,6 +1604,7 @@ function getShapeKey(type: Type, checker: Checker): string {
     schemas: {},
     typeToRef: new Map(),
     direction: 'output',
+    pendingIntersections: [],
   };
   const inline = (
     schema: SchemaObject | boolean,
@@ -1527,6 +1640,7 @@ function getShapeKey(type: Type, checker: Checker): string {
         : undefined,
       items: inlineOne(rest.items),
       additionalProperties: inlineOne(rest.additionalProperties),
+      unevaluatedProperties: inlineOne(rest.unevaluatedProperties),
       not: inlineOne(rest.not),
       prefixItems: inlineAll(rest.prefixItems),
       oneOf: inlineAll(rest.oneOf),
@@ -1536,7 +1650,9 @@ function getShapeKey(type: Type, checker: Checker): string {
       required: rest.required ? [...rest.required].sort() : undefined,
     };
   };
-  return canonicalize(inline(typeToJsonSchema(type, scratch), new Set()));
+  const schema = typeToJsonSchema(type, scratch);
+  finalizePendingIntersections(scratch);
+  return canonicalize(inline(schema, new Set()));
 }
 
 /** Extract the JSDoc comment text from a symbol, if any. */
@@ -2029,6 +2145,7 @@ export async function generateOpenAPIDocument(
     schemas: {},
     typeToRef: new Map(),
     direction: 'output',
+    pendingIntersections: [],
   };
 
   // Try to dynamically import the router to extract schema descriptions
@@ -2053,6 +2170,7 @@ export async function generateOpenAPIDocument(
   walkType({ type: routerType, ctx: walkCtx, currentPath: '' });
 
   const errorSchema = extractErrorSchema(routerType, checker, schemaCtx);
+  finalizePendingIntersections(schemaCtx);
   const pathSeparator =
     options.pathSeparator ?? router?._def._config.pathSeparator ?? '.';
   return buildOpenAPIDocument(
